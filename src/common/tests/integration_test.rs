@@ -222,8 +222,14 @@ mod fan_curve_validation_tests {
         let curve = FanCurve {
             name: "Bad".to_string(),
             points: vec![
-                FanCurvePoint { temperature: 60, fan_percent: 50 },
-                FanCurvePoint { temperature: 40, fan_percent: 30 }, // out of order
+                FanCurvePoint {
+                    temperature: 60,
+                    fan_percent: 50,
+                },
+                FanCurvePoint {
+                    temperature: 40,
+                    fan_percent: 30,
+                }, // out of order
             ],
         };
         assert!(curve.validate().is_err());
@@ -234,8 +240,14 @@ mod fan_curve_validation_tests {
         let curve = FanCurve {
             name: "Dup".to_string(),
             points: vec![
-                FanCurvePoint { temperature: 50, fan_percent: 30 },
-                FanCurvePoint { temperature: 50, fan_percent: 60 }, // duplicate
+                FanCurvePoint {
+                    temperature: 50,
+                    fan_percent: 30,
+                },
+                FanCurvePoint {
+                    temperature: 50,
+                    fan_percent: 60,
+                }, // duplicate
             ],
         };
         assert!(curve.validate().is_err());
@@ -245,9 +257,10 @@ mod fan_curve_validation_tests {
     fn test_fan_percent_over_100_invalid() {
         let curve = FanCurve {
             name: "OverSpeed".to_string(),
-            points: vec![
-                FanCurvePoint { temperature: 50, fan_percent: 101 },
-            ],
+            points: vec![FanCurvePoint {
+                temperature: 50,
+                fan_percent: 101,
+            }],
         };
         assert!(curve.validate().is_err());
     }
@@ -256,9 +269,149 @@ mod fan_curve_validation_tests {
     fn test_single_point_fan_curve_valid() {
         let curve = FanCurve {
             name: "Single".to_string(),
-            points: vec![FanCurvePoint { temperature: 70, fan_percent: 80 }],
+            points: vec![FanCurvePoint {
+                temperature: 70,
+                fan_percent: 80,
+            }],
         };
         assert!(curve.validate().is_ok());
+    }
+
+    #[test]
+    fn test_boundary_temperatures_and_percents_valid() {
+        let curve = FanCurve {
+            name: "Boundary".to_string(),
+            points: vec![
+                FanCurvePoint {
+                    temperature: 0,
+                    fan_percent: 0,
+                },
+                FanCurvePoint {
+                    temperature: 100,
+                    fan_percent: 100,
+                },
+            ],
+        };
+        assert!(curve.validate().is_ok());
+
+        let zero_only = FanCurve {
+            name: "ZeroOnly".to_string(),
+            points: vec![FanCurvePoint {
+                temperature: 0,
+                fan_percent: 0,
+            }],
+        };
+        assert!(zero_only.validate().is_ok());
+
+        let max_only = FanCurve {
+            name: "MaxOnly".to_string(),
+            points: vec![FanCurvePoint {
+                temperature: 100,
+                fan_percent: 100,
+            }],
+        };
+        assert!(max_only.validate().is_ok());
+    }
+
+    #[test]
+    fn test_temperature_over_100_invalid() {
+        let curve = FanCurve {
+            name: "OverTemp".to_string(),
+            points: vec![FanCurvePoint {
+                temperature: 101,
+                fan_percent: 50,
+            }],
+        };
+        assert!(curve.validate().is_err());
+
+        let curve_u8_max = FanCurve {
+            name: "MaxU8Temp".to_string(),
+            points: vec![FanCurvePoint {
+                temperature: 255,
+                fan_percent: 100,
+            }],
+        };
+        assert!(curve_u8_max.validate().is_err());
+    }
+
+    #[test]
+    fn test_fan_curve_temperature_bounds_and_coord_mapping() {
+        // Out-of-bounds index returns None
+        let curve = FanCurve::default();
+        assert!(curve.temperature_bounds(curve.points.len()).is_none());
+
+        // Neighbor at 0 °C must not underflow u8 (0u8 - 1) and leaves no room for point 0
+        let zero_neighbor = FanCurve {
+            name: "ZeroNeighbor".to_string(),
+            points: vec![
+                FanCurvePoint {
+                    temperature: 0,
+                    fan_percent: 10,
+                },
+                FanCurvePoint {
+                    temperature: 0,
+                    fan_percent: 20,
+                },
+            ],
+        };
+        assert!(zero_neighbor.temperature_bounds(0).is_none());
+
+        // Neighbor at 255 °C must not overflow u8 (255u8 + 1)
+        let max_neighbor = FanCurve {
+            name: "MaxNeighbor".to_string(),
+            points: vec![
+                FanCurvePoint {
+                    temperature: 255,
+                    fan_percent: 10,
+                },
+                FanCurvePoint {
+                    temperature: 255,
+                    fan_percent: 20,
+                },
+            ],
+        };
+        assert!(max_neighbor.temperature_bounds(1).is_none());
+
+        // Adjacent temperatures (min_t > max_t) return None instead of panicking on clamp
+        let tight = FanCurve {
+            name: "Tight".to_string(),
+            points: vec![
+                FanCurvePoint {
+                    temperature: 40,
+                    fan_percent: 20,
+                },
+                FanCurvePoint {
+                    temperature: 41,
+                    fan_percent: 40,
+                },
+                FanCurvePoint {
+                    temperature: 41,
+                    fan_percent: 60,
+                },
+            ],
+        };
+        assert!(tight.temperature_bounds(1).is_none());
+        assert!(tight
+            .map_graph_coords_to_point(1, 200.0, 150.0, 40.0, 400.0, 300.0)
+            .is_none());
+
+        // Non-positive or non-finite graph dimensions return None safely
+        assert!(curve
+            .map_graph_coords_to_point(1, 100.0, 100.0, 40.0, 80.0, 300.0)
+            .is_none());
+        assert!(curve
+            .map_graph_coords_to_point(1, 100.0, 100.0, 40.0, 400.0, 60.0)
+            .is_none());
+        assert!(curve
+            .map_graph_coords_to_point(1, f64::NAN, 100.0, 40.0, 400.0, 300.0)
+            .is_none());
+
+        // Valid mapping clamps within neighbor temperature bounds [31..=49] and [0..=100]%
+        let mapped = curve
+            .map_graph_coords_to_point(1, 40.0, 40.0, 40.0, 400.0, 300.0)
+            .unwrap();
+        assert_eq!(mapped.temperature, 31);
+        assert_eq!(mapped.fan_percent, 100);
     }
 }
 
@@ -298,6 +451,32 @@ mod rgb_settings_validation_tests {
             ..RgbSettings::default()
         };
         assert!(settings.validate().is_ok());
+
+        let zero_settings = RgbSettings {
+            effect: RgbEffect::Off,
+            brightness: 0,
+            speed: 0,
+            ..RgbSettings::default()
+        };
+        assert!(zero_settings.validate().is_ok());
+    }
+
+    #[test]
+    fn test_rgb_normalized_rounding_and_clamping() {
+        // Exact round-trip for every 8-bit channel value
+        for c in 0u8..=255 {
+            let norm = c as f32 / 255.0;
+            let color = RgbColor::from_normalized(norm, norm, norm);
+            assert_eq!(color.r, c);
+            assert_eq!(color.g, c);
+            assert_eq!(color.b, c);
+        }
+
+        // Clamping and NaN safety
+        let clamped = RgbColor::from_normalized(-0.5, 1.5, f32::NAN);
+        assert_eq!(clamped.r, 0);
+        assert_eq!(clamped.g, 255);
+        assert_eq!(clamped.b, 0);
     }
 }
 
@@ -327,6 +506,31 @@ mod rgb_color_tests {
         assert!(RgbColor::from_hex("#FFF").is_none()); // 3-char, not supported
         assert!(RgbColor::from_hex("ZZZZZZ").is_none());
         assert!(RgbColor::from_hex("#0000001").is_none()); // too long
+        assert!(RgbColor::from_hex("#12345").is_none());
+
+        // Non-ASCII 6-byte UTF-8 inputs must return None without panicking on slice boundaries
+        assert!(RgbColor::from_hex("🦀aa").is_none());
+        assert!(RgbColor::from_hex("€€").is_none());
+        assert!(RgbColor::from_hex("#🦀aa").is_none());
+
+        // Sign prefixes and multiple leading '#' must be rejected
+        assert!(RgbColor::from_hex("+1+2+3").is_none());
+        assert!(RgbColor::from_hex("-10000").is_none());
+        assert!(RgbColor::from_hex("##FF0000").is_none());
+        assert!(RgbColor::from_hex("##12345").is_none());
+    }
+
+    #[test]
+    fn test_hex_lowercase_accepted() {
+        let color = RgbColor::from_hex("#a1b2c3").unwrap();
+        assert_eq!(color.r, 0xA1);
+        assert_eq!(color.g, 0xB2);
+        assert_eq!(color.b, 0xC3);
+
+        let no_prefix = RgbColor::from_hex("deadbe").unwrap();
+        assert_eq!(no_prefix.r, 0xDE);
+        assert_eq!(no_prefix.g, 0xAD);
+        assert_eq!(no_prefix.b, 0xBE);
     }
 
     #[test]
@@ -374,5 +578,138 @@ mod system_status_tests {
         assert_eq!(status.gpu_fan_rpm, 0);
         assert!(!status.ac_connected);
         assert!((status.power_draw).abs() < 0.001);
+    }
+}
+
+#[cfg(test)]
+mod battery_settings_validation_tests {
+    use super::*;
+
+    #[test]
+    fn test_valid_battery_limits() {
+        for limit in [60u8, 80, 100] {
+            let settings = BatterySettings {
+                charge_limit: limit,
+            };
+            assert!(settings.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn test_invalid_battery_limits() {
+        for limit in [0u8, 50, 59, 61, 79, 81, 99, 101, 255] {
+            let settings = BatterySettings {
+                charge_limit: limit,
+            };
+            assert!(
+                settings.validate().is_err(),
+                "limit {} should be invalid",
+                limit
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod profile_validation_tests {
+    use super::*;
+
+    #[test]
+    fn test_valid_profile_names() {
+        for name in [
+            "Default",
+            "My Profile",
+            "Gaming_01-OC",
+            "A",
+            "Profile 1_2-3",
+        ] {
+            let profile = Profile {
+                name: name.to_string(),
+                ..Profile::default()
+            };
+            assert!(
+                profile.validate().is_ok(),
+                "profile name {:?} should be valid",
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn test_invalid_whitespace_and_special_profile_names() {
+        for name in [
+            "",
+            "   ",
+            "\t",
+            "\n",
+            " \t\n ",
+            " Gaming",
+            "Gaming ",
+            " Gaming ",
+            "My\tProfile",
+            "bad/name",
+            "../escape",
+            "name.json",
+        ] {
+            let profile = Profile {
+                name: name.to_string(),
+                ..Profile::default()
+            };
+            assert!(
+                profile.validate().is_err(),
+                "profile name {:?} should be rejected",
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn test_profile_validate_propagates_nested_errors() {
+        let manual_without_curve = Profile {
+            name: "ManualNoCurve".to_string(),
+            fan_mode: FanMode::Manual,
+            fan_curve: None,
+            ..Profile::default()
+        };
+        assert!(manual_without_curve.validate().is_err());
+
+        let manual_bad_curve = Profile {
+            name: "ManualBadCurve".to_string(),
+            fan_mode: FanMode::Manual,
+            fan_curve: Some(FanCurve {
+                name: "Bad".to_string(),
+                points: vec![FanCurvePoint {
+                    temperature: 101,
+                    fan_percent: 50,
+                }],
+            }),
+            ..Profile::default()
+        };
+        assert!(manual_bad_curve.validate().is_err());
+
+        let manual_good_curve = Profile {
+            name: "ManualGoodCurve".to_string(),
+            fan_mode: FanMode::Manual,
+            fan_curve: Some(FanCurve::default()),
+            ..Profile::default()
+        };
+        assert!(manual_good_curve.validate().is_ok());
+
+        let bad_rgb = Profile {
+            name: "BadRgb".to_string(),
+            rgb_settings: RgbSettings {
+                brightness: 101,
+                ..RgbSettings::default()
+            },
+            ..Profile::default()
+        };
+        assert!(bad_rgb.validate().is_err());
+
+        let bad_battery = Profile {
+            name: "BadBattery".to_string(),
+            battery_settings: BatterySettings { charge_limit: 85 },
+            ..Profile::default()
+        };
+        assert!(bad_battery.validate().is_err());
     }
 }

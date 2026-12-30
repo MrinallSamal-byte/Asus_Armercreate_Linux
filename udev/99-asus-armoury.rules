@@ -15,9 +15,10 @@ SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TAG+="uaccess"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", TAG+="uaccess"
 
 # Platform profile control
-SUBSYSTEM=="firmware", KERNEL=="acpi", TAG+="uaccess"
+SUBSYSTEM=="platform-profile", TAG+="uaccess"
 
 # Fan control via hwmon
+SUBSYSTEM=="hwmon", ATTR{name}=="asus", TAG+="uaccess"
 SUBSYSTEM=="hwmon", ATTR{name}=="asus-nb-wmi", TAG+="uaccess"
 SUBSYSTEM=="hwmon", ATTR{name}=="asus_fan", TAG+="uaccess"
 

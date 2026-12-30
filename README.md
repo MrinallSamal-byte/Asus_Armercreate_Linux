@@ -150,8 +150,12 @@ In the meantime, you can query and control the daemon directly via D-Bus using
 ## Configuration
 
 Configuration files are stored in:
-- Daemon config: `~/.config/asuslinux-armoury/daemon.json`
-- User profiles: `~/.local/share/asuslinux-armoury/profiles/`
+- **Systemd service / root**:
+  - Daemon config: `/etc/asus-armoury/daemon.json` (or `$CONFIGURATION_DIRECTORY/daemon.json` under systemd)
+  - Profiles: `/var/lib/asus-armoury/profiles/` (or `$STATE_DIRECTORY/profiles/` under systemd)
+- **User session (non-root)**:
+  - Daemon config: `~/.config/armoury/daemon.json`
+  - User profiles: `~/.local/share/armoury/profiles/`
 
 If the config file is missing it is created automatically with safe defaults.  
 If it is present but malformed the daemon logs a warning and starts with defaults — it never fails to start due to a bad config.
@@ -160,7 +164,7 @@ If it is present but malformed the daemon logs a warning and starts with default
 
 ```json
 {
-  "profiles_dir": "~/.local/share/asuslinux-armoury/profiles",
+  "profiles_dir": "/var/lib/asus-armoury/profiles",
   "default_profile": "Balanced",
   "debug": false,
   "poll_interval_ms": 1000,
@@ -171,7 +175,7 @@ If it is present but malformed the daemon logs a warning and starts with default
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `profiles_dir` | path | XDG data dir | Directory where profile JSON files are stored |
+| `profiles_dir` | path | `/var/lib/asus-armoury/profiles` (systemd/root) or `~/.local/share/armoury/profiles` (user) | Directory where profile JSON files are stored |
 | `default_profile` | string | `"Balanced"` | Profile applied on daemon startup |
 | `debug` | bool | `false` | Enable verbose debug logging |
 | `poll_interval_ms` | u64 | `1000` | System-status poll interval in milliseconds |

@@ -44,5 +44,6 @@ udevadm trigger
 
 echo -e "${GREEN}✓ Uninstallation complete${NC}"
 echo ""
-echo -e "${YELLOW}Note: Configuration files in ~/.config/armoury/ and ~/.local/share/armoury/ were preserved.${NC}"
-echo "  To remove them, run: rm -rf ~/.config/armoury ~/.local/share/armoury"
+echo -e "${YELLOW}Note: System configuration/profile files in /etc/asus-armoury/ and /var/lib/asus-armoury/ (and any user files in ~/.config/armoury/ and ~/.local/share/armoury/) were preserved.${NC}"
+echo "  To remove system files, run: sudo rm -rf /etc/asus-armoury /var/lib/asus-armoury"
+echo "  To remove user files, run: rm -rf ~/.config/armoury ~/.local/share/armoury"

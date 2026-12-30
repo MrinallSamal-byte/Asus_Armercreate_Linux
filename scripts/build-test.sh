@@ -19,31 +19,41 @@ rustc --version
 cargo --version
 echo ""
 
-# Check for required packages (informational only)
-echo "Checking for system dependencies..."
-echo "Note: GTK4/libadwaita are required for GUI but not for this syntax check"
+echo "Running cargo check for common and daemon crates..."
+cargo check -p asus-armoury-common -p asus-armoury-daemon
+echo "✓ Core check passed!"
 echo ""
 
-# Try to build (syntax check only without GTK4)
-echo "Running cargo check (syntax validation)..."
-if cargo check --lib --all-features 2>&1 | tee /tmp/cargo-check.log; then
-    echo ""
-    echo "✓ Syntax check passed!"
-else
-    echo ""
-    echo "❌ Syntax check failed. See errors above."
-    exit 1
-fi
-
+echo "Running cargo clippy for common and daemon crates..."
+cargo clippy -p asus-armoury-common -p asus-armoury-daemon -- -D warnings
+echo "✓ Core linting passed!"
 echo ""
-echo "Running cargo clippy (lint check)..."
-if cargo clippy --lib --all-features -- -D warnings 2>&1 | tee /tmp/cargo-clippy.log; then
+
+echo "Running cargo test for common and daemon crates..."
+cargo test -p asus-armoury-common -p asus-armoury-daemon
+echo "✓ Core tests passed!"
+echo ""
+
+echo "Checking for GTK4 / libadwaita development libraries..."
+if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists 'gtk4 >= 4.10' 'libadwaita-1 >= 1.4'; then
+    echo "✓ GTK4 and libadwaita development libraries found"
     echo ""
-    echo "✓ Linting passed!"
+
+    echo "Running cargo check for GUI crate..."
+    cargo check -p asus-armoury-gui
+    echo "✓ GUI check passed!"
+    echo ""
+
+    echo "Running cargo clippy for GUI crate..."
+    cargo clippy -p asus-armoury-gui -- -D warnings
+    echo "✓ GUI linting passed!"
+    echo ""
+
+    echo "Running full workspace tests..."
+    cargo test --workspace
+    echo "✓ Workspace tests passed!"
 else
-    echo ""
-    echo "⚠️  Linting found issues. See warnings above."
-    echo "This is not a critical failure for MVP."
+    echo "⚠️  Skipping GUI build/check and full workspace test: gtk4 >= 4.10 and libadwaita-1 >= 1.4 development libraries (pkg-config) are not installed."
 fi
 
 echo ""
@@ -53,7 +63,6 @@ if cargo fmt -- --check 2>&1; then
 else
     echo "⚠️  Code formatting issues found."
     echo "Run 'cargo fmt' to fix formatting."
-    echo "This is not a critical failure for MVP."
 fi
 
 echo ""
@@ -62,7 +71,7 @@ echo "Build verification complete!"
 echo "======================================"
 echo ""
 echo "Next steps:"
-echo "  1. Install GTK4 and libadwaita development libraries"
+echo "  1. Install GTK4 >= 4.10 and libadwaita-1 >= 1.4 development libraries (if building GUI)"
 echo "  2. Run 'cargo build --release' to build full application"
 echo "  3. Run 'sudo ./scripts/install.sh' to install"
 echo ""

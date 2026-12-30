@@ -1,7 +1,7 @@
 //! RGB color picker widget
 
-use gtk4::{prelude::*, Box, ColorButton, Label, Orientation, Scale};
 use asus_armoury_common::{RgbColor, RgbEffect, RgbSettings};
+use gtk4::{prelude::*, Box, ColorButton, Label, Orientation, Scale};
 
 /// Widget for selecting RGB colors and effects
 pub struct RgbPicker {
@@ -59,9 +59,9 @@ impl RgbPicker {
     pub fn get_color(&self) -> RgbColor {
         let rgba = self.color_button.rgba();
         RgbColor {
-            r: (rgba.red() * 255.0) as u8,
-            g: (rgba.green() * 255.0) as u8,
-            b: (rgba.blue() * 255.0) as u8,
+            r: (rgba.red() * 255.0).round().clamp(0.0, 255.0) as u8,
+            g: (rgba.green() * 255.0).round().clamp(0.0, 255.0) as u8,
+            b: (rgba.blue() * 255.0).round().clamp(0.0, 255.0) as u8,
         }
     }
 
@@ -76,19 +76,19 @@ impl RgbPicker {
     }
 
     pub fn get_brightness(&self) -> u8 {
-        self.brightness_scale.value() as u8
+        self.brightness_scale.value().round().clamp(0.0, 100.0) as u8
     }
 
     pub fn set_brightness(&self, brightness: u8) {
-        self.brightness_scale.set_value(brightness as f64);
+        self.brightness_scale.set_value(brightness.min(100) as f64);
     }
 
     pub fn get_speed(&self) -> u8 {
-        self.speed_scale.value() as u8
+        self.speed_scale.value().round().clamp(0.0, 100.0) as u8
     }
 
     pub fn set_speed(&self, speed: u8) {
-        self.speed_scale.set_value(speed as f64);
+        self.speed_scale.set_value(speed.min(100) as f64);
     }
 
     pub fn get_settings(&self, effect: RgbEffect) -> RgbSettings {
@@ -105,6 +105,28 @@ impl RgbPicker {
         self.set_color(&settings.color);
         self.set_brightness(settings.brightness);
         self.set_speed(settings.speed);
+    }
+
+    pub fn connect_changed<F>(&self, callback: F)
+    where
+        F: Fn() + 'static,
+    {
+        let cb = std::rc::Rc::new(callback);
+
+        let cb_clone = cb.clone();
+        self.color_button.connect_color_set(move |_| {
+            cb_clone();
+        });
+
+        let cb_clone = cb.clone();
+        self.brightness_scale.connect_value_changed(move |_| {
+            cb_clone();
+        });
+
+        let cb_clone = cb.clone();
+        self.speed_scale.connect_value_changed(move |_| {
+            cb_clone();
+        });
     }
 }
 

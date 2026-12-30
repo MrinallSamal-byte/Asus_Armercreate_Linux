@@ -3,22 +3,17 @@
 use serde::{Deserialize, Serialize};
 
 /// CPU Performance modes available on ASUS laptops
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PerformanceMode {
     /// Silent mode - prioritizes low noise and temperatures
     Silent,
     /// Balanced mode - default mode balancing performance and thermals
+    #[default]
     Balanced,
     /// Turbo/Performance mode - maximum performance
     Turbo,
     /// Manual mode - user-defined settings
     Manual,
-}
-
-impl Default for PerformanceMode {
-    fn default() -> Self {
-        Self::Balanced
-    }
 }
 
 impl std::fmt::Display for PerformanceMode {
@@ -33,22 +28,17 @@ impl std::fmt::Display for PerformanceMode {
 }
 
 /// GPU operation modes
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum GpuMode {
     /// Use integrated graphics only
     Integrated,
     /// Use dedicated GPU only
     Dedicated,
     /// Hybrid mode - automatic switching
+    #[default]
     Hybrid,
     /// Compute mode - GPU available but no display output
     Compute,
-}
-
-impl Default for GpuMode {
-    fn default() -> Self {
-        Self::Hybrid
-    }
 }
 
 impl std::fmt::Display for GpuMode {
@@ -63,18 +53,13 @@ impl std::fmt::Display for GpuMode {
 }
 
 /// Fan control mode
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FanMode {
     /// Automatic fan control based on temperature
+    #[default]
     Auto,
     /// Manual fan curve
     Manual,
-}
-
-impl Default for FanMode {
-    fn default() -> Self {
-        Self::Auto
-    }
 }
 
 /// A point in a fan curve (temperature -> fan percentage)
@@ -100,13 +85,34 @@ impl Default for FanCurve {
         Self {
             name: "Default".to_string(),
             points: vec![
-                FanCurvePoint { temperature: 30, fan_percent: 0 },
-                FanCurvePoint { temperature: 40, fan_percent: 20 },
-                FanCurvePoint { temperature: 50, fan_percent: 35 },
-                FanCurvePoint { temperature: 60, fan_percent: 50 },
-                FanCurvePoint { temperature: 70, fan_percent: 70 },
-                FanCurvePoint { temperature: 80, fan_percent: 85 },
-                FanCurvePoint { temperature: 90, fan_percent: 100 },
+                FanCurvePoint {
+                    temperature: 30,
+                    fan_percent: 0,
+                },
+                FanCurvePoint {
+                    temperature: 40,
+                    fan_percent: 20,
+                },
+                FanCurvePoint {
+                    temperature: 50,
+                    fan_percent: 35,
+                },
+                FanCurvePoint {
+                    temperature: 60,
+                    fan_percent: 50,
+                },
+                FanCurvePoint {
+                    temperature: 70,
+                    fan_percent: 70,
+                },
+                FanCurvePoint {
+                    temperature: 80,
+                    fan_percent: 85,
+                },
+                FanCurvePoint {
+                    temperature: 90,
+                    fan_percent: 100,
+                },
             ],
         }
     }
@@ -153,12 +159,86 @@ impl FanCurve {
 
         Ok(())
     }
+
+    /// Compute the inclusive `(min_temp, max_temp)` bounds for the point at `index`
+    /// while keeping temperatures strictly ascending within `0..=100` °C.
+    ///
+    /// Returns `None` if `index` is out of bounds or neighbor constraints leave
+    /// no valid temperature (`min_temp > max_temp`).
+    pub fn temperature_bounds(&self, index: usize) -> Option<(u8, u8)> {
+        if index >= self.points.len() {
+            return None;
+        }
+        let min_t = if index > 0 {
+            let prev = self.points[index - 1].temperature;
+            if prev >= 100 {
+                return None;
+            }
+            prev + 1
+        } else {
+            0
+        };
+        let max_t = if index + 1 < self.points.len() {
+            let next = self.points[index + 1].temperature;
+            if next == 0 {
+                return None;
+            }
+            (next - 1).min(100)
+        } else {
+            100
+        };
+        if min_t > max_t {
+            None
+        } else {
+            Some((min_t, max_t))
+        }
+    }
+
+    /// Map widget `(x, y)` coordinates onto a constrained `FanCurvePoint` for `index`.
+    ///
+    /// Returns `None` if the drawable graph dimensions are non-positive, any input
+    /// coordinate/dimension is non-finite, or [`Self::temperature_bounds`] is empty.
+    pub fn map_graph_coords_to_point(
+        &self,
+        index: usize,
+        x: f64,
+        y: f64,
+        padding: f64,
+        width: f64,
+        height: f64,
+    ) -> Option<FanCurvePoint> {
+        if !x.is_finite()
+            || !y.is_finite()
+            || !padding.is_finite()
+            || !width.is_finite()
+            || !height.is_finite()
+        {
+            return None;
+        }
+        let graph_width = width - 2.0 * padding;
+        let graph_height = height - 2.0 * padding;
+        if graph_width <= 0.0 || graph_height <= 0.0 {
+            return None;
+        }
+        let (min_t, max_t) = self.temperature_bounds(index)?;
+        let new_t = (((x - padding) / graph_width) * 100.0)
+            .round()
+            .clamp(min_t as f64, max_t as f64) as u8;
+        let new_p = (100.0 - ((y - padding) / graph_height) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u8;
+        Some(FanCurvePoint {
+            temperature: new_t,
+            fan_percent: new_p,
+        })
+    }
 }
 
 /// RGB lighting effects
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RgbEffect {
     /// Static single color
+    #[default]
     Static,
     /// Breathing/pulsing effect
     Breathing,
@@ -172,12 +252,6 @@ pub enum RgbEffect {
     Reactive,
     /// Off
     Off,
-}
-
-impl Default for RgbEffect {
-    fn default() -> Self {
-        Self::Static
-    }
 }
 
 impl std::fmt::Display for RgbEffect {
@@ -214,18 +288,35 @@ impl RgbColor {
         Self { r, g, b }
     }
 
-    /// Parse an RGB color from a CSS-style hex string (with or without `#`).
+    /// Parse an RGB color from a CSS-style hex string (with or without a single leading `#`).
     ///
-    /// Returns `None` if the string is not a valid 6-digit hex color.
+    /// Returns `None` if the string is not a valid 6-digit ASCII hex color.
     pub fn from_hex(hex: &str) -> Option<Self> {
-        let hex = hex.trim_start_matches('#');
-        if hex.len() != 6 {
+        let hex = hex.strip_prefix('#').unwrap_or(hex);
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
         let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
         let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
         let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
         Some(Self { r, g, b })
+    }
+
+    /// Construct an `RgbColor` from normalized `[0.0, 1.0]` channel values,
+    /// rounding to the nearest byte and clamping out-of-range/NaN inputs safely.
+    pub fn from_normalized(r: f32, g: f32, b: f32) -> Self {
+        fn channel_from_f32(value: f32) -> u8 {
+            if value.is_nan() {
+                0
+            } else {
+                (value * 255.0).round().clamp(0.0, 255.0) as u8
+            }
+        }
+        Self {
+            r: channel_from_f32(r),
+            g: channel_from_f32(g),
+            b: channel_from_f32(b),
+        }
     }
 
     /// Format the color as an uppercase CSS hex string (e.g. `"#FF8000"`).
@@ -290,8 +381,19 @@ pub struct BatterySettings {
 
 impl Default for BatterySettings {
     fn default() -> Self {
-        Self {
-            charge_limit: 100,
+        Self { charge_limit: 100 }
+    }
+}
+
+impl BatterySettings {
+    /// Validate the battery settings.
+    pub fn validate(&self) -> Result<(), String> {
+        match self.charge_limit {
+            60 | 80 | 100 => Ok(()),
+            other => Err(format!(
+                "Invalid battery charge limit: {}% (must be 60, 80, or 100)",
+                other
+            )),
         }
     }
 }
@@ -349,6 +451,31 @@ impl Default for Profile {
             rgb_settings: RgbSettings::default(),
             battery_settings: BatterySettings::default(),
         }
+    }
+}
+
+impl Profile {
+    /// Validate all settings in this profile.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty()
+            || self.name.trim() != self.name
+            || !self
+                .name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == ' ')
+        {
+            return Err(format!("Invalid profile name: {}", self.name));
+        }
+        if self.fan_mode == FanMode::Manual {
+            if let Some(ref curve) = self.fan_curve {
+                curve.validate()?;
+            } else {
+                return Err("Manual fan mode selected, but no fan curve provided".to_string());
+            }
+        }
+        self.rgb_settings.validate()?;
+        self.battery_settings.validate()?;
+        Ok(())
     }
 }
 

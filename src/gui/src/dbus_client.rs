@@ -1,6 +1,6 @@
 //! D-Bus client for communicating with the daemon
 
-use asus_armoury_common::{HardwareCapabilities, RgbSettings, SystemStatus};
+use asus_armoury_common::{HardwareCapabilities, Profile, RgbSettings, SystemStatus};
 use log::{error, info};
 use zbus::{proxy, Connection, Result};
 
@@ -14,25 +14,25 @@ trait Armoury {
     fn version(&self) -> Result<String>;
     fn get_capabilities(&self) -> Result<String>;
     fn get_system_status(&self) -> Result<String>;
-    
+
     fn get_performance_mode(&self) -> Result<String>;
     fn set_performance_mode(&self, mode: &str) -> Result<bool>;
-    
+
     fn get_gpu_mode(&self) -> Result<String>;
     fn set_gpu_mode(&self, mode: &str) -> Result<bool>;
-    
+
     fn get_fan_speeds(&self) -> Result<String>;
     fn set_fan_curve(&self, curve_json: &str) -> Result<bool>;
     fn reset_fan_auto(&self) -> Result<bool>;
-    
+
     fn get_temperatures(&self) -> Result<String>;
-    
+
     fn get_rgb_settings(&self) -> Result<String>;
     fn set_rgb_settings(&self, settings_json: &str) -> Result<bool>;
-    
+
     fn get_battery_limit(&self) -> Result<u8>;
     fn set_battery_limit(&self, limit: u8) -> Result<bool>;
-    
+
     fn list_profiles(&self) -> Result<String>;
     fn get_current_profile(&self) -> Result<String>;
     fn get_profile(&self, name: &str) -> Result<String>;
@@ -42,6 +42,7 @@ trait Armoury {
 }
 
 /// Client wrapper for easier interaction with the daemon
+#[derive(Clone, Default)]
 pub struct DaemonClient {
     proxy: Option<ArmouryProxy<'static>>,
 }
@@ -50,24 +51,16 @@ impl DaemonClient {
     /// Create a new daemon client
     pub async fn new() -> Self {
         match Connection::system().await {
-            Ok(conn) => {
-                // SAFETY: We intentionally leak the connection here to obtain a
-                // `'static` reference required by `ArmouryProxy::new`. The
-                // connection lives for the entire application lifetime so the
-                // leak is bounded and acceptable. A future refactor should use
-                // `Arc<Connection>` with a custom proxy if zbus adds support.
-                let conn = Box::leak(Box::new(conn));
-                match ArmouryProxy::new(conn).await {
-                    Ok(proxy) => {
-                        info!("Connected to daemon");
-                        Self { proxy: Some(proxy) }
-                    }
-                    Err(e) => {
-                        error!("Failed to create proxy: {}", e);
-                        Self { proxy: None }
-                    }
+            Ok(conn) => match ArmouryProxy::new(&conn).await {
+                Ok(proxy) => {
+                    info!("Connected to daemon");
+                    Self { proxy: Some(proxy) }
                 }
-            }
+                Err(e) => {
+                    error!("Failed to create proxy: {}", e);
+                    Self { proxy: None }
+                }
+            },
             Err(e) => {
                 error!("Failed to connect to D-Bus: {}", e);
                 Self { proxy: None }
@@ -134,6 +127,24 @@ impl DaemonClient {
         Some((cpu, gpu))
     }
 
+    /// Set fan curve from JSON
+    pub async fn set_fan_curve(&self, curve_json: &str) -> bool {
+        if let Some(proxy) = &self.proxy {
+            proxy.set_fan_curve(curve_json).await.unwrap_or(false)
+        } else {
+            false
+        }
+    }
+
+    /// Reset fan control to automatic
+    pub async fn reset_fan_auto(&self) -> bool {
+        if let Some(proxy) = &self.proxy {
+            proxy.reset_fan_auto().await.unwrap_or(false)
+        } else {
+            false
+        }
+    }
+
     /// Get temperatures
     pub async fn get_temperatures(&self) -> Option<(f32, f32)> {
         let json = self.proxy.as_ref()?.get_temperatures().await.ok()?;
@@ -198,10 +209,32 @@ impl DaemonClient {
             false
         }
     }
-}
 
-impl Default for DaemonClient {
-    fn default() -> Self {
-        Self { proxy: None }
+    /// Get a profile by name
+    pub async fn get_profile(&self, name: &str) -> Option<Profile> {
+        let json = self.proxy.as_ref()?.get_profile(name).await.ok()?;
+        if json.is_empty() {
+            return None;
+        }
+        serde_json::from_str(&json).ok()
+    }
+
+    /// Save a profile
+    pub async fn save_profile(&self, profile: &Profile) -> bool {
+        if let Some(proxy) = &self.proxy {
+            if let Ok(json) = serde_json::to_string(profile) {
+                return proxy.save_profile(&json).await.unwrap_or(false);
+            }
+        }
+        false
+    }
+
+    /// Delete a profile by name
+    pub async fn delete_profile(&self, name: &str) -> bool {
+        if let Some(proxy) = &self.proxy {
+            proxy.delete_profile(name).await.unwrap_or(false)
+        } else {
+            false
+        }
     }
 }
